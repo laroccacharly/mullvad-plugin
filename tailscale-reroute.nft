@@ -1,0 +1,18 @@
+# Send Tailscale traffic around the Mullvad tunnel. Mullvad's routing rules
+# outrank Tailscale's, so tailnet addresses would otherwise go out wg0-mullvad.
+# These are the marks Mullvad's own split tunneling uses to exempt traffic.
+# Declare then delete so loading the file twice replaces the table.
+table inet mullvad-tailscale {}
+delete table inet mullvad-tailscale
+
+table inet mullvad-tailscale {
+  chain outgoing {
+    type route hook output priority -100; policy accept;
+    ip daddr 100.64.0.0/10 ct mark set 0x00000f41 meta mark set 0x6d6f6c65;
+    ip6 daddr fd7a:115c:a1e0::/48 ct mark set 0x00000f41 meta mark set 0x6d6f6c65;
+  }
+  chain incoming {
+    type filter hook input priority -100; policy accept;
+    iifname "tailscale0" ct mark set 0x00000f41 meta mark set 0x6d6f6c65;
+  }
+}

@@ -66,7 +66,7 @@ Panel {
     if (mullvad.connected) order.push("reconnect")
     order.push("account")
     if (mullvad.version.upgrade !== "") order.push("update")
-    order.push("lockdown", "autoconnect", "lan")
+    order.push("lockdown", "autoconnect", "lan", "tailscale")
     return order
   }
 
@@ -196,6 +196,7 @@ Panel {
     else if (id === "lockdown") mullvad.setLockdown(!mullvad.lockdown)
     else if (id === "autoconnect") mullvad.setAutoConnect(!mullvad.autoConnect)
     else if (id === "lan") mullvad.setLanSharing(!mullvad.lanSharing)
+    else if (id === "tailscale") mullvad.setTailscaleReroute(!mullvad.tailscaleReroute)
     else if (id === "account") openUrl("https://mullvad.net/account")
     else if (id === "update") openUrl("https://mullvad.net/download/vpn/linux")
   }
@@ -252,6 +253,7 @@ Panel {
     function connect(): string { mullvad.connect(); return "ok" }
     function disconnect(): string { mullvad.disconnect(); return "ok" }
     function reconnect(): string { mullvad.reconnect(); return "ok" }
+    function toggleTailscaleReroute(): string { mullvad.setTailscaleReroute(!mullvad.tailscaleReroute); return "ok" }
     function toggleConnection(): string { mullvad.toggleConnection(); return "ok" }
     function locations(): void { root.open(); root.openPicker() }
     function toggleDetails(): string { root.toggleConnectionDetails(); return root.revealConnection ? "shown" : "hidden" }
@@ -634,6 +636,13 @@ Panel {
               subtitle: "Reach printers and devices on your LAN"
               checked: mullvad.lanSharing
               pending: mullvad.settingKey === "lanSharing"
+            }
+            SettingRow {
+              rowId: "tailscale"
+              title: "Reroute Tailscale"
+              subtitle: "Reach tailnet devices while connected"
+              checked: mullvad.tailscaleReroute
+              pending: mullvad.settingKey === "tailscaleReroute"
             }
           }
         }

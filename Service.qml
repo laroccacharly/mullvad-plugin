@@ -29,6 +29,7 @@ Item {
   property bool lockdown: false
   property bool autoConnect: false
   property bool lanSharing: false
+  property bool tailscaleReroute: false
   property var constraint: Model.parseRelayConstraint("")
   property var version: Model.parseVersion("")
   property var account: Model.parseAccount("")
@@ -46,6 +47,7 @@ Item {
   readonly property string constraintText: Model.constraintLabel(constraint, locations)
   readonly property bool accountExpiringSoon: account.loggedIn && account.daysLeft >= 0 && account.daysLeft <= intSetting("expiryWarningDays", 7, 0, 365)
 
+  property string _doneLabel: ""
   property double _lastAccountRefreshMs: 0
   property double _lastRelayListMs: 0
   property int _listenFailures: 0
@@ -133,6 +135,7 @@ Item {
       if (name === "lockdown") { var l = Model.parseOnOff(body); if (l !== null && settingKey !== "lockdown") lockdown = l }
       else if (name === "autoconnect") { var a = Model.parseOnOff(body); if (a !== null && settingKey !== "autoConnect") autoConnect = a }
       else if (name === "lan") { var n = Model.parseOnOff(body); if (n !== null && settingKey !== "lanSharing") lanSharing = n }
+      else if (name === "tailscale") { var t = Model.parseOnOff(body); if (t !== null && settingKey !== "tailscaleReroute") tailscaleReroute = t }
       else if (name === "relay") constraint = Model.parseRelayConstraint(body)
       else if (name === "version") version = Model.parseVersion(body)
     }
@@ -188,9 +191,26 @@ Item {
       "Switching to " + (loc.kind === "city" ? Model.locationLabel(loc.city, loc.country) : loc.country) + "…")
   }
 
-  function runAction(command, label) {
+  // Loads or drops tailscale-reroute.nft; needs root, so pkexec prompts. Reading
+  // the ruleset needs root too, so a marker in XDG_RUNTIME_DIR tracks the state
+  // instead; both vanish on reboot.
+  function setTailscaleReroute(on) {
+    settingKey = "tailscaleReroute"
+    tailscaleReroute = on
+    if (on) {
+      var file = decodeURIComponent(String(Qt.resolvedUrl("tailscale-reroute.nft")).replace(/^file:\/\//, ""))
+      runAction(["bash", "-c", "pkexec nft -f \"$1\" && touch \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\"", "reroute-on", file],
+        "Rerouting Tailscale…", "Tailscale now bypasses the VPN")
+    } else {
+      runAction(["bash", "-c", "pkexec nft 'add table inet mullvad-tailscale; delete table inet mullvad-tailscale' && rm -f \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\""],
+        "Restoring Tailscale routing…", "Tailscale goes through the VPN again")
+    }
+  }
+
+  function runAction(command, label, doneLabel) {
     if (actionProcess.running) return
     actionStatus = label || ""
+    _doneLabel = doneLabel || ""
     actionProcess.command = command
     actionProcess.running = true
   }
@@ -293,7 +313,8 @@ Item {
       + "printf '\\n@@autoconnect\\n'; mullvad auto-connect get; "
       + "printf '\\n@@lan\\n'; mullvad lan get; "
       + "printf '\\n@@relay\\n'; mullvad relay get; "
-      + "printf '\\n@@version\\n'; mullvad version"]
+      + "printf '\\n@@version\\n'; mullvad version; "
+      + "printf '\\n@@tailscale\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'"]
     stdout: StdioCollector { id: settingsStdout; waitForEnd: true }
     onExited: function(exitCode) { root.applySettings(settingsStdout.text) }
   }
@@ -330,7 +351,8 @@ Item {
         root.actionStatus = root.lastError
         actionStatusTimer.restart()
       } else {
-        root.actionStatus = ""
+        root.actionStatus = root._doneLabel
+        if (root._doneLabel !== "") actionStatusTimer.restart()
       }
       root.settingKey = ""
       root.settingLocationId = ""
