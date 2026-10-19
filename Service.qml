@@ -30,6 +30,7 @@ Item {
   property bool autoConnect: false
   property bool lanSharing: false
   property bool tailscaleReroute: false
+  property bool cloudflaredReroute: false
   property var constraint: Model.parseRelayConstraint("")
   property var version: Model.parseVersion("")
   property var account: Model.parseAccount("")
@@ -136,6 +137,7 @@ Item {
       else if (name === "autoconnect") { var a = Model.parseOnOff(body); if (a !== null && settingKey !== "autoConnect") autoConnect = a }
       else if (name === "lan") { var n = Model.parseOnOff(body); if (n !== null && settingKey !== "lanSharing") lanSharing = n }
       else if (name === "tailscale") { var t = Model.parseOnOff(body); if (t !== null && settingKey !== "tailscaleReroute") tailscaleReroute = t }
+      else if (name === "cloudflared") { var c = Model.parseOnOff(body); if (c !== null && settingKey !== "cloudflaredReroute") cloudflaredReroute = c }
       else if (name === "relay") constraint = Model.parseRelayConstraint(body)
       else if (name === "version") version = Model.parseVersion(body)
     }
@@ -204,6 +206,21 @@ Item {
     } else {
       runAction(["bash", "-c", "pkexec nft 'add table inet mullvad-tailscale; delete table inet mullvad-tailscale' && rm -f \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\""],
         "Restoring Tailscale routing…", "Tailscale goes through the VPN again")
+    }
+  }
+
+  // Same as setTailscaleReroute, for cloudflared-reroute.nft: Cloudflare's tunnel
+  // edge drops connections from Mullvad exit IPs.
+  function setCloudflaredReroute(on) {
+    settingKey = "cloudflaredReroute"
+    cloudflaredReroute = on
+    if (on) {
+      var file = decodeURIComponent(String(Qt.resolvedUrl("cloudflared-reroute.nft")).replace(/^file:\/\//, ""))
+      runAction(["bash", "-c", "pkexec nft -f \"$1\" && touch \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\"", "reroute-on", file],
+        "Rerouting Cloudflare Tunnel…", "Cloudflare Tunnel now bypasses the VPN")
+    } else {
+      runAction(["bash", "-c", "pkexec nft 'add table inet mullvad-cloudflared; delete table inet mullvad-cloudflared' && rm -f \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\""],
+        "Restoring Cloudflare Tunnel routing…", "Cloudflare Tunnel goes through the VPN again")
     }
   }
 
@@ -314,7 +331,8 @@ Item {
       + "printf '\\n@@lan\\n'; mullvad lan get; "
       + "printf '\\n@@relay\\n'; mullvad relay get; "
       + "printf '\\n@@version\\n'; mullvad version; "
-      + "printf '\\n@@tailscale\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'"]
+      + "printf '\\n@@tailscale\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'; "
+      + "printf '\\n@@cloudflared\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'"]
     stdout: StdioCollector { id: settingsStdout; waitForEnd: true }
     onExited: function(exitCode) { root.applySettings(settingsStdout.text) }
   }
