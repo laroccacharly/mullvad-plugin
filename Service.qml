@@ -31,6 +31,7 @@ Item {
   property bool lanSharing: false
   property bool tailscaleReroute: false
   property bool cloudflaredReroute: false
+  property bool excludeFix: false
   property var constraint: Model.parseRelayConstraint("")
   property var version: Model.parseVersion("")
   property var account: Model.parseAccount("")
@@ -138,6 +139,7 @@ Item {
       else if (name === "lan") { var n = Model.parseOnOff(body); if (n !== null && settingKey !== "lanSharing") lanSharing = n }
       else if (name === "tailscale") { var t = Model.parseOnOff(body); if (t !== null && settingKey !== "tailscaleReroute") tailscaleReroute = t }
       else if (name === "cloudflared") { var c = Model.parseOnOff(body); if (c !== null && settingKey !== "cloudflaredReroute") cloudflaredReroute = c }
+      else if (name === "exclude") { var x = Model.parseOnOff(body); if (x !== null && settingKey !== "excludeFix") excludeFix = x }
       else if (name === "relay") constraint = Model.parseRelayConstraint(body)
       else if (name === "version") version = Model.parseVersion(body)
     }
@@ -221,6 +223,32 @@ Item {
     } else {
       runAction(["bash", "-c", "pkexec nft 'add table inet mullvad-cloudflared; delete table inet mullvad-cloudflared' && rm -f \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\""],
         "Restoring Cloudflare Tunnel routing…", "Cloudflare Tunnel goes through the VPN again")
+    }
+  }
+
+  // Loads mullvad-exclude-fix.nft through mullvad-exclude-fix.service so it
+  // survives reboots: Tailscale's CONNMARK rule breaks mullvad-exclude's internet
+  // access (docs/mullvad-exclude.md). Both files are copied into /etc so the unit
+  // doesn't depend on this checkout; is-enabled reports the state without root.
+  function setExcludeFix(on) {
+    settingKey = "excludeFix"
+    excludeFix = on
+    if (on) {
+      var file = decodeURIComponent(String(Qt.resolvedUrl("mullvad-exclude-fix.nft")).replace(/^file:\/\//, ""))
+      var unit = decodeURIComponent(String(Qt.resolvedUrl("mullvad-exclude-fix.service")).replace(/^file:\/\//, ""))
+      runAction(["pkexec", "sh", "-c",
+        "install -Dm644 \"$1\" /etc/mullvad-plugin/mullvad-exclude-fix.nft"
+        + " && install -Dm644 \"$2\" /etc/systemd/system/mullvad-exclude-fix.service"
+        + " && systemctl daemon-reload && systemctl enable mullvad-exclude-fix.service"
+        + " && systemctl restart mullvad-exclude-fix.service", "exclude-fix-on", file, unit],
+        "Fixing mullvad-exclude…", "mullvad-exclude works alongside Tailscale")
+    } else {
+      runAction(["pkexec", "sh", "-c",
+        "systemctl disable --now mullvad-exclude-fix.service; "
+        + "rm -f /etc/systemd/system/mullvad-exclude-fix.service /etc/mullvad-plugin/mullvad-exclude-fix.nft; "
+        + "rmdir /etc/mullvad-plugin 2>/dev/null; systemctl daemon-reload; "
+        + "nft 'add table inet mullvad-exclude-fix; delete table inet mullvad-exclude-fix'"],
+        "Removing mullvad-exclude fix…", "mullvad-exclude fix removed")
     }
   }
 
@@ -332,7 +360,8 @@ Item {
       + "printf '\\n@@relay\\n'; mullvad relay get; "
       + "printf '\\n@@version\\n'; mullvad version; "
       + "printf '\\n@@tailscale\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'; "
-      + "printf '\\n@@cloudflared\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'"]
+      + "printf '\\n@@cloudflared\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'; "
+      + "printf '\\n@@exclude\\n'; systemctl is-enabled --quiet mullvad-exclude-fix.service && echo 'Fix: on' || echo 'Fix: off'"]
     stdout: StdioCollector { id: settingsStdout; waitForEnd: true }
     onExited: function(exitCode) { root.applySettings(settingsStdout.text) }
   }

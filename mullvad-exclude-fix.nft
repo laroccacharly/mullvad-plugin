@@ -1,0 +1,15 @@
+# Make programs started through mullvad-exclude reach the internet while
+# Tailscale runs. Tailscale's CONNMARK rule in ip mangle overwrites the ct mark
+# Mullvad sets on its split-tunnel cgroup, so Mullvad's masquerade never matches
+# (see docs/mullvad-exclude.md). This sets the marks again at dstnat priority,
+# after that rule. 5087041 (0x4d9f41) is Mullvad's split-tunnel net_cls classid.
+# Declare then delete so loading the file twice replaces the table.
+table inet mullvad-exclude-fix {}
+delete table inet mullvad-exclude-fix
+
+table inet mullvad-exclude-fix {
+  chain outgoing {
+    type route hook output priority dstnat; policy accept;
+    meta cgroup 5087041 ct mark set 0x00000f41 meta mark set 0x6d6f6c65;
+  }
+}

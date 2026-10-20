@@ -28,16 +28,10 @@ Set the marks again later, after Tailscale's `CONNMARK` rule. Chains at
 `priority dstnat` (-100) run after `mangle` (-150). `tailscale-reroute.nft` and
 `cloudflared-reroute.nft` already do this, matching on destination address.
 
-To fix `mullvad-exclude` itself, re-mark its cgroup the same way (untested). The cgroup id
-(`5087041` here) comes from the `meta cgroup` rule in `nft list table inet mullvad`.
-
-```nft
-table inet mullvad-exclude-fix {
-  chain outgoing {
-    type route hook output priority dstnat; policy accept;
-    meta cgroup 5087041 ct mark set 0x00000f41 meta mark set 0x6d6f6c65;
-  }
-}
-```
+To fix `mullvad-exclude` itself, `mullvad-exclude-fix.nft` (the "Fix mullvad-exclude"
+toggle) re-marks its cgroup the same way. The toggle installs
+`mullvad-exclude-fix.service` so the rules load again at boot. The cgroup id
+`5087041` (`0x4d9f41`) is Mullvad's split-tunnel net_cls classid, from the
+`meta cgroup` rule in `nft list table inet mullvad`.
 
 Found with Mullvad 2026.5.

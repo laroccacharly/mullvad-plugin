@@ -66,7 +66,7 @@ Panel {
     if (mullvad.connected) order.push("reconnect")
     order.push("account")
     if (mullvad.version.upgrade !== "") order.push("update")
-    order.push("lockdown", "autoconnect", "lan", "tailscale", "cloudflared")
+    order.push("lockdown", "autoconnect", "lan", "tailscale", "cloudflared", "exclude")
     return order
   }
 
@@ -198,6 +198,7 @@ Panel {
     else if (id === "lan") mullvad.setLanSharing(!mullvad.lanSharing)
     else if (id === "tailscale") mullvad.setTailscaleReroute(!mullvad.tailscaleReroute)
     else if (id === "cloudflared") mullvad.setCloudflaredReroute(!mullvad.cloudflaredReroute)
+    else if (id === "exclude") mullvad.setExcludeFix(!mullvad.excludeFix)
     else if (id === "account") openUrl("https://mullvad.net/account")
     else if (id === "update") openUrl("https://mullvad.net/download/vpn/linux")
   }
@@ -256,6 +257,7 @@ Panel {
     function reconnect(): string { mullvad.reconnect(); return "ok" }
     function toggleTailscaleReroute(): string { mullvad.setTailscaleReroute(!mullvad.tailscaleReroute); return "ok" }
     function toggleCloudflaredReroute(): string { mullvad.setCloudflaredReroute(!mullvad.cloudflaredReroute); return "ok" }
+    function toggleExcludeFix(): string { mullvad.setExcludeFix(!mullvad.excludeFix); return "ok" }
     function toggleConnection(): string { mullvad.toggleConnection(); return "ok" }
     function locations(): void { root.open(); root.openPicker() }
     function toggleDetails(): string { root.toggleConnectionDetails(); return root.revealConnection ? "shown" : "hidden" }
@@ -652,6 +654,13 @@ Panel {
               subtitle: "Let cloudflared connect while connected"
               checked: mullvad.cloudflaredReroute
               pending: mullvad.settingKey === "cloudflaredReroute"
+            }
+            SettingRow {
+              rowId: "exclude"
+              title: "Fix mullvad-exclude"
+              subtitle: "Let excluded apps reach the internet with Tailscale up"
+              checked: mullvad.excludeFix
+              pending: mullvad.settingKey === "excludeFix"
             }
           }
         }
