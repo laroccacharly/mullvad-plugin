@@ -64,6 +64,7 @@ Panel {
       for (var r = 0; r < recentLocations.length; r++) order.push("recent:" + r)
     }
     if (mullvad.connected) order.push("reconnect")
+    order.push("chrome")
     order.push("account")
     if (mullvad.version.upgrade !== "") order.push("update")
     order.push("lockdown", "autoconnect", "lan", "tailscale", "cloudflared", "exclude")
@@ -193,6 +194,7 @@ Panel {
     else if (id.indexOf("recent:") === 0) chooseLocation(recentLocations[parseInt(id.substring(7), 10)])
     else if (id.indexOf("pick:") === 0) chooseLocation(filteredLocations[parseInt(id.substring(5), 10)])
     else if (id === "reconnect") mullvad.reconnect()
+    else if (id === "chrome") openChromeWithoutVpn()
     else if (id === "lockdown") mullvad.setLockdown(!mullvad.lockdown)
     else if (id === "autoconnect") mullvad.setAutoConnect(!mullvad.autoConnect)
     else if (id === "lan") mullvad.setLanSharing(!mullvad.lanSharing)
@@ -205,6 +207,12 @@ Panel {
 
   function openUrl(url) {
     Quickshell.execDetached(["omarchy-launch-browser", url])
+    close()
+  }
+
+  // A separate profile starts a new Chrome instead of handing off to a running one on the VPN.
+  function openChromeWithoutVpn() {
+    Quickshell.execDetached(["sh", "-c", 'exec mullvad-exclude google-chrome-stable --user-data-dir="$HOME/.config/google-chrome-novpn"'])
     close()
   }
 
@@ -568,6 +576,14 @@ Panel {
               icon: "󰑐"
               title: "Reconnect"
               subtitle: "Switch to another server in the same location"
+            }
+
+            ActionRow {
+              rowId: "chrome"
+              icon: "󰊯"
+              title: "Open Chrome without VPN"
+              subtitle: "Separate profile that bypasses Mullvad"
+              trailing: "󰏌"
             }
           }
 
