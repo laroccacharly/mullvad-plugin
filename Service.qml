@@ -195,61 +195,53 @@ Item {
       "Switching to " + (loc.kind === "city" ? Model.locationLabel(loc.city, loc.country) : loc.country) + "…")
   }
 
-  // Loads or drops tailscale-reroute.nft; needs root, so pkexec prompts. Reading
-  // the ruleset needs root too, so a marker in XDG_RUNTIME_DIR tracks the state
-  // instead; both vanish on reboot.
+  // Each rule set is a <table>.nft file loaded at boot by mullvad-nft@<table>.service,
+  // since nft rules don't survive a reboot. Both files are copied into /etc so the
+  // unit doesn't depend on this checkout; is-enabled reports the state without root.
+  function setRules(key, table, on, labels) {
+    settingKey = key
+    root[key] = on
+    var unit = "mullvad-nft@" + table + ".service"
+    if (on) {
+      runAction(["pkexec", "sh", "-c",
+        "install -Dm644 \"$1\" \"/etc/mullvad-plugin/$3.nft\""
+        + " && install -Dm644 \"$2\" /etc/systemd/system/mullvad-nft@.service"
+        + " && systemctl daemon-reload && systemctl enable \"$4\" && systemctl restart \"$4\"",
+        "mullvad-nft-on", localPath(table + ".nft"), localPath("mullvad-nft@.service"), table, unit],
+        labels[0], labels[1])
+    } else {
+      runAction(["pkexec", "sh", "-c",
+        "systemctl disable --now \"$2\"; rm -f \"/etc/mullvad-plugin/$1.nft\"; "
+        + "nft \"add table inet $1; delete table inet $1\"",
+        "mullvad-nft-off", table, unit],
+        labels[2], labels[3])
+    }
+  }
+
+  function localPath(name) {
+    return decodeURIComponent(String(Qt.resolvedUrl(name)).replace(/^file:\/\//, ""))
+  }
+
+  // Mullvad's routing rules outrank Tailscale's, so tailnet traffic goes out wg0-mullvad.
   function setTailscaleReroute(on) {
-    settingKey = "tailscaleReroute"
-    tailscaleReroute = on
-    if (on) {
-      var file = decodeURIComponent(String(Qt.resolvedUrl("tailscale-reroute.nft")).replace(/^file:\/\//, ""))
-      runAction(["bash", "-c", "pkexec nft -f \"$1\" && touch \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\"", "reroute-on", file],
-        "Rerouting Tailscale…", "Tailscale now bypasses the VPN")
-    } else {
-      runAction(["bash", "-c", "pkexec nft 'add table inet mullvad-tailscale; delete table inet mullvad-tailscale' && rm -f \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\""],
-        "Restoring Tailscale routing…", "Tailscale goes through the VPN again")
-    }
+    setRules("tailscaleReroute", "mullvad-tailscale", on,
+      ["Rerouting Tailscale…", "Tailscale now bypasses the VPN",
+       "Restoring Tailscale routing…", "Tailscale goes through the VPN again"])
   }
 
-  // Same as setTailscaleReroute, for cloudflared-reroute.nft: Cloudflare's tunnel
-  // edge drops connections from Mullvad exit IPs.
+  // Cloudflare's tunnel edge drops connections from Mullvad exit IPs.
   function setCloudflaredReroute(on) {
-    settingKey = "cloudflaredReroute"
-    cloudflaredReroute = on
-    if (on) {
-      var file = decodeURIComponent(String(Qt.resolvedUrl("cloudflared-reroute.nft")).replace(/^file:\/\//, ""))
-      runAction(["bash", "-c", "pkexec nft -f \"$1\" && touch \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\"", "reroute-on", file],
-        "Rerouting Cloudflare Tunnel…", "Cloudflare Tunnel now bypasses the VPN")
-    } else {
-      runAction(["bash", "-c", "pkexec nft 'add table inet mullvad-cloudflared; delete table inet mullvad-cloudflared' && rm -f \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\""],
-        "Restoring Cloudflare Tunnel routing…", "Cloudflare Tunnel goes through the VPN again")
-    }
+    setRules("cloudflaredReroute", "mullvad-cloudflared", on,
+      ["Rerouting Cloudflare Tunnel…", "Cloudflare Tunnel now bypasses the VPN",
+       "Restoring Cloudflare Tunnel routing…", "Cloudflare Tunnel goes through the VPN again"])
   }
 
-  // Loads mullvad-exclude-fix.nft through mullvad-exclude-fix.service so it
-  // survives reboots: Tailscale's CONNMARK rule breaks mullvad-exclude's internet
-  // access (docs/mullvad-exclude.md). Both files are copied into /etc so the unit
-  // doesn't depend on this checkout; is-enabled reports the state without root.
+  // Tailscale's CONNMARK rule breaks mullvad-exclude's internet access
+  // (docs/mullvad-exclude.md).
   function setExcludeFix(on) {
-    settingKey = "excludeFix"
-    excludeFix = on
-    if (on) {
-      var file = decodeURIComponent(String(Qt.resolvedUrl("mullvad-exclude-fix.nft")).replace(/^file:\/\//, ""))
-      var unit = decodeURIComponent(String(Qt.resolvedUrl("mullvad-exclude-fix.service")).replace(/^file:\/\//, ""))
-      runAction(["pkexec", "sh", "-c",
-        "install -Dm644 \"$1\" /etc/mullvad-plugin/mullvad-exclude-fix.nft"
-        + " && install -Dm644 \"$2\" /etc/systemd/system/mullvad-exclude-fix.service"
-        + " && systemctl daemon-reload && systemctl enable mullvad-exclude-fix.service"
-        + " && systemctl restart mullvad-exclude-fix.service", "exclude-fix-on", file, unit],
-        "Fixing mullvad-exclude…", "mullvad-exclude works alongside Tailscale")
-    } else {
-      runAction(["pkexec", "sh", "-c",
-        "systemctl disable --now mullvad-exclude-fix.service; "
-        + "rm -f /etc/systemd/system/mullvad-exclude-fix.service /etc/mullvad-plugin/mullvad-exclude-fix.nft; "
-        + "rmdir /etc/mullvad-plugin 2>/dev/null; systemctl daemon-reload; "
-        + "nft 'add table inet mullvad-exclude-fix; delete table inet mullvad-exclude-fix'"],
-        "Removing mullvad-exclude fix…", "mullvad-exclude fix removed")
-    }
+    setRules("excludeFix", "mullvad-exclude-fix", on,
+      ["Fixing mullvad-exclude…", "mullvad-exclude works alongside Tailscale",
+       "Removing mullvad-exclude fix…", "mullvad-exclude fix removed"])
   }
 
   function runAction(command, label, doneLabel) {
@@ -359,9 +351,9 @@ Item {
       + "printf '\\n@@lan\\n'; mullvad lan get; "
       + "printf '\\n@@relay\\n'; mullvad relay get; "
       + "printf '\\n@@version\\n'; mullvad version; "
-      + "printf '\\n@@tailscale\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-tailscale-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'; "
-      + "printf '\\n@@cloudflared\\n'; [ -e \"$XDG_RUNTIME_DIR/mullvad-cloudflared-reroute\" ] && echo 'Reroute: on' || echo 'Reroute: off'; "
-      + "printf '\\n@@exclude\\n'; systemctl is-enabled --quiet mullvad-exclude-fix.service && echo 'Fix: on' || echo 'Fix: off'"]
+      + "printf '\\n@@tailscale\\n'; systemctl is-enabled --quiet mullvad-nft@mullvad-tailscale.service && echo 'Reroute: on' || echo 'Reroute: off'; "
+      + "printf '\\n@@cloudflared\\n'; systemctl is-enabled --quiet mullvad-nft@mullvad-cloudflared.service && echo 'Reroute: on' || echo 'Reroute: off'; "
+      + "printf '\\n@@exclude\\n'; systemctl is-enabled --quiet mullvad-nft@mullvad-exclude-fix.service && echo 'Fix: on' || echo 'Fix: off'"]
     stdout: StdioCollector { id: settingsStdout; waitForEnd: true }
     onExited: function(exitCode) { root.applySettings(settingsStdout.text) }
   }

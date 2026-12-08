@@ -1,0 +1,16 @@
+# Loads /etc/mullvad-plugin/<instance>.nft at boot, e.g. mullvad-nft@mullvad-tailscale.
+# Each file defines one table named after the file, so stopping the unit drops it.
+# The panel toggles copy the rules and this unit into /etc, since nft rules
+# don't survive a reboot.
+[Unit]
+Description=Mullvad plugin nft rules: %i
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nft -f /etc/mullvad-plugin/%i.nft
+ExecStop=/usr/bin/nft 'add table inet %i; delete table inet %i'
+
+[Install]
+WantedBy=multi-user.target
